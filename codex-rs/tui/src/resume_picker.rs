@@ -582,7 +582,10 @@ pub(crate) async fn run_resume_picker_from_existing_session_with_app_servers(
         tui,
         cwd,
         local_settings,
-        /*show_all*/ false,
+        // Phone-started chats can belong to a different project than the Mac TUI that
+        // opens /resume. Start on the global list so those shared local threads are
+        // visible without a hidden CWD filter.
+        /*show_all*/ true,
         backends,
         filter_owner,
         SessionPickerLaunchContext::ExistingSession {

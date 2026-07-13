@@ -5963,8 +5963,13 @@ async fn in_app_resume_picker_uses_the_host_directory_from_local_and_cloud() -> 
     use crate::app::backend_sessions::BackendSessions;
     use crate::backend_id::BackendId;
     use codex_app_server_client::CloudOperation;
-    use codex_app_server_protocol::ThreadListCwdFilter;
 
+    // The status-line build starts the in-app picker on the global list
+    // (resume_picker.rs, show_all), so its first listing asks every connected
+    // backend and names no folder. Upstream starts it in the host's folder,
+    // which only Local can filter by: it expects that first listing from
+    // Local alone, with `ThreadListCwdFilter::One(host)`. The host's folder is
+    // still what the picker's own filter key goes back to.
     for (target, local_connected) in [
         (AppServerTarget::Embedded, true),
         (AppServerTarget::Cloud, true),
@@ -5999,10 +6004,7 @@ async fn in_app_resume_picker_uses_the_host_directory_from_local_and_cloud() -> 
             tokio::select! {
                 result = app.open_resume_picker_for_backends(&mut tui, &mut backends) =>
                     panic!("picker exited before listing sessions: {result:?}"),
-                command = cloud_requests.recv() => {
-                    assert!(!local_connected, "Cwd should only query Local");
-                    command.expect("Cloud listing")
-                }
+                command = cloud_requests.recv() => command.expect("Cloud listing"),
                 command = local_requests.recv() => {
                     assert!(local_connected, "Local is disconnected");
                     command.expect("Local listing")
@@ -6016,10 +6018,7 @@ async fn in_app_resume_picker_uses_the_host_directory_from_local_and_cloud() -> 
         let ClientRequest::ThreadList { params, .. } = request.as_ref() else {
             panic!("expected thread/list");
         };
-        assert_eq!(
-            params.cwd,
-            local_connected.then(|| ThreadListCwdFilter::One(host.display().to_string()))
-        );
+        assert_eq!(params.cwd, None);
     }
     Ok(())
 }
@@ -6062,10 +6061,10 @@ async fn in_app_remote_resume_picker_lists_all_providers_after_provider_switch()
     backends.shutdown().await?;
     proxy.await??;
 
-    assert_eq!(
-        params["cwd"],
-        serde_json::Value::String(remote_cwd.display().to_string())
-    );
+    // The resume picker lists every chat, whatever folder it ran in (the
+    // status-line build's "show all chats in slash resume picker"), so it
+    // sends no cwd filter; every provider stays listed as upstream wants.
+    assert_eq!(params["cwd"], serde_json::Value::Null);
     assert_eq!(params["modelProviders"], serde_json::json!([]));
     Ok(())
 }
