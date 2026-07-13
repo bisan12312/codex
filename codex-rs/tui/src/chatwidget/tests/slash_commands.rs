@@ -871,6 +871,83 @@ async fn inline_slash_command_is_available_from_local_recall_after_dispatch() {
 }
 
 #[tokio::test]
+async fn testloop_slash_commands_submit_exact_hook_commands_and_are_recallable() {
+    for (command, submitted) in [
+        (
+            "/testloop1 fix the failing tests ;; all tests pass ;; production ready",
+            "testloop1 fix the failing tests ;; all tests pass ;; production ready",
+        ),
+        (
+            "/testloop2 refactor the code ;; no lint errors",
+            "testloop2 refactor the code ;; no lint errors",
+        ),
+        (
+            "/testloop3 fix auth ;; auth tests pass ;; auth is production ready",
+            "testloop3 fix auth ;; auth tests pass ;; auth is production ready",
+        ),
+        (
+            "/testloop4 fix billing ;; billing tests pass ;; billing is production ready",
+            "testloop4 fix billing ;; billing tests pass ;; billing is production ready",
+        ),
+        (
+            "/testloop5 fix search ;; search tests pass ;; search is production ready",
+            "testloop5 fix search ;; search tests pass ;; search is production ready",
+        ),
+    ] {
+        let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
+
+        submit_composer_text(&mut chat, command);
+
+        assert_eq!(chat.input_queue.queued_user_messages.len(), 1);
+        assert_eq!(
+            chat.input_queue.queued_user_messages.front().unwrap().text,
+            submitted
+        );
+        let _ = drain_insert_history(&mut rx);
+        assert_eq!(recall_latest_after_clearing(&mut chat), command);
+    }
+}
+
+#[tokio::test]
+async fn testloop1_slash_command_without_separator_fails_with_usage() {
+    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
+
+    submit_composer_text(&mut chat, "/testloop1 missing separator");
+
+    assert!(chat.input_queue.queued_user_messages.is_empty());
+    let rendered = drain_insert_history(&mut rx)
+        .iter()
+        .map(|cell| lines_to_single_string(cell))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        rendered.contains("Usage: /testloop1 <prompt> ;; <condition> [ ;; <goal> ]"),
+        "expected testloop1 usage message, got: {rendered:?}"
+    );
+}
+
+#[tokio::test]
+async fn testloop_stop_slash_commands_submit_hook_commands() {
+    for (command, submitted) in [
+        (SlashCommand::Testloopstop1, "testloopstop1"),
+        (SlashCommand::Testloopstop2, "testloopstop2"),
+        (SlashCommand::Testloopstop3, "testloopstop3"),
+        (SlashCommand::Testloopstop4, "testloopstop4"),
+        (SlashCommand::Testloopstop5, "testloopstop5"),
+    ] {
+        let (mut chat, _rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
+
+        chat.dispatch_command(command);
+
+        assert_eq!(chat.input_queue.queued_user_messages.len(), 1);
+        assert_eq!(
+            chat.input_queue.queued_user_messages.front().unwrap().text,
+            submitted
+        );
+    }
+}
+
+#[tokio::test]
 async fn goal_slash_command_with_extra_os_emits_set_goal_event() {
     let (mut chat, mut rx, mut op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     enable_traditional_goals(&mut chat);
