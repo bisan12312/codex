@@ -1057,6 +1057,13 @@ fn required_child_management_tool_names(
     tools
 }
 
+fn spawn_agent_enabled(turn_context: &TurnContext) -> bool {
+    !exceeds_thread_spawn_depth_limit(
+        next_thread_spawn_depth(&turn_context.session_source),
+        turn_context.config.agent_max_depth,
+    )
+}
+
 fn image_generation_available(turn_context: &TurnContext, model_info: &ModelInfo) -> bool {
     if !turn_context
         .config
@@ -1855,7 +1862,11 @@ fn add_collaboration_tools(context: &CoreToolPlanContext<'_>, registry: &mut Too
             } else {
                 NativeReview::Disabled
             };
-            if model_allows_delegation(turn_context, context.model_info) {
+            // Local Terminal: a child at the configured depth limit gets no
+            // spawn tool at all, so no nested spawn path bypasses the ceiling.
+            if spawn_agent_enabled(turn_context)
+                && model_allows_delegation(turn_context, context.model_info)
+            {
                 let agent_type_description =
                     agent_type_description(turn_context, context.default_agent_type_description);
                 let hide_spawn_agent_metadata =
