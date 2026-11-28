@@ -5394,7 +5394,6 @@ dependencies = [
  "ratatui",
  "ratatui-macros",
  "regex-lite",
- "reqwest 0.12.28",
  "rmcp",
  "semver",
  "serde",
