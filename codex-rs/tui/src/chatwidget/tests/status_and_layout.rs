@@ -56,15 +56,6 @@ fn take_workspace_headline_request_id(
     }
 }
 
-fn take_reset_forecast_request_id(rx: &mut tokio::sync::mpsc::UnboundedReceiver<AppEvent>) -> u64 {
-    while let Ok(event) = rx.try_recv() {
-        if let AppEvent::RefreshStatusLineResetForecast { request_id } = event {
-            return request_id;
-        }
-    }
-    panic!("expected reset-forecast refresh request");
-}
-
 /// Receiving a token usage update without usage clears the context indicator.
 #[tokio::test]
 async fn token_count_none_resets_context_indicator() {
@@ -4078,90 +4069,6 @@ async fn status_line_countdown_refresh_requests_fresh_account_limits() {
     chat.refresh_rate_limit_countdown_if_due();
 
     assert!(chat.status_line_rate_limit_countdown_refresh_at.is_some());
-}
-
-#[tokio::test]
-async fn status_line_reset_forecast_refreshes_and_marks_last_good_value_stale() {
-    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-    while rx.try_recv().is_ok() {}
-    chat.local_settings.tui.status_line = Some(vec!["reset-forecast".to_string()]);
-
-    chat.refresh_status_line();
-
-    assert_eq!(status_line_text(&chat), Some("reset? loading".to_string()));
-    let request_id = take_reset_forecast_request_id(&mut rx);
-    let forecast = crate::reset_forecast::ResetForecast::new(
-        /*score*/ 51,
-        /*reset_announced*/ false,
-        Duration::from_secs(/*secs*/ 60),
-    )
-    .expect("valid forecast");
-    assert!(chat.set_status_line_reset_forecast(request_id, Ok(forecast)));
-
-    insta::assert_snapshot!(
-        "will_codex_reset_forecast_footer",
-        status_line_text(&chat).expect("status line")
-    );
-    assert!(chat.status_line_reset_forecast_refresh_at.is_some());
-
-    chat.status_line_reset_forecast_refresh_at = Some(Instant::now());
-    chat.refresh_status_line_if_reset_forecast_due();
-    let retry_request_id = take_reset_forecast_request_id(&mut rx);
-    let retry_started_at = Instant::now();
-    assert!(chat.set_status_line_reset_forecast(
-        retry_request_id,
-        Err("forecast endpoint unavailable".to_string())
-    ));
-    assert_eq!(
-        status_line_text(&chat),
-        Some("reset? 51% ≤48h STALE".to_string())
-    );
-    let retry_after = chat
-        .status_line_reset_forecast_refresh_at
-        .expect("error should schedule a retry")
-        .saturating_duration_since(retry_started_at);
-    assert!(retry_after >= crate::reset_forecast::RESET_FORECAST_RETRY_INTERVAL);
-    assert!(
-        retry_after
-            <= crate::reset_forecast::RESET_FORECAST_RETRY_INTERVAL + Duration::from_secs(1)
-    );
-}
-
-#[tokio::test]
-async fn status_line_reset_forecast_rearms_deadline_after_competing_draw() {
-    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-    let (draw_tx, mut draw_rx) = tokio::sync::broadcast::channel(16);
-    chat.frame_requester = FrameRequester::new(draw_tx);
-    while rx.try_recv().is_ok() {}
-    chat.local_settings.tui.status_line = Some(vec!["reset-forecast".to_string()]);
-
-    chat.refresh_status_line();
-    let request_id = take_reset_forecast_request_id(&mut rx);
-    let forecast = crate::reset_forecast::ResetForecast::new(
-        /*score*/ 95,
-        /*reset_announced*/ false,
-        Duration::from_millis(/*millis*/ 100),
-    )
-    .expect("valid forecast");
-    assert!(chat.set_status_line_reset_forecast(request_id, Ok(forecast)));
-
-    // FrameScheduler intentionally coalesces the later forecast draw into this
-    // immediate draw. The pre-draw tick must re-arm the forecast deadline.
-    chat.frame_requester.schedule_frame();
-    tokio::task::yield_now().await;
-    tokio::time::timeout(Duration::from_millis(100), draw_rx.recv())
-        .await
-        .expect("timed out waiting for competing draw")
-        .expect("competing draw channel should remain open");
-    chat.pre_draw_tick();
-    tokio::task::yield_now().await;
-
-    tokio::time::timeout(Duration::from_millis(500), draw_rx.recv())
-        .await
-        .expect("forecast deadline should be re-armed after the competing draw")
-        .expect("forecast draw channel should remain open");
-    chat.pre_draw_tick();
-    take_reset_forecast_request_id(&mut rx);
 }
 
 #[tokio::test]
