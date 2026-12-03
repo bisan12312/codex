@@ -77,6 +77,8 @@ pub(crate) struct RateLimitWindowDisplay {
     pub resets_at_unix: Option<i64>,
     /// Human-readable local reset time.
     pub resets_at: Option<String>,
+    /// Local reset timestamp used for the footer's live countdown.
+    pub reset_at: Option<DateTime<Local>>,
     /// Window length in minutes when provided by the server.
     pub window_minutes: Option<i64>,
 }
@@ -87,18 +89,20 @@ impl RateLimitWindowDisplay {
         captured_at: DateTime<Local>,
         clock_format: ClockFormat,
     ) -> Self {
-        let resets_at_utc = window
+        let reset_at = window
             .resets_at
             .and_then(|seconds| DateTime::<Utc>::from_timestamp(seconds, 0))
             .map(|dt| dt.with_timezone(&Local));
-        let resets_at =
-            resets_at_utc.map(|dt| format_reset_timestamp(dt, captured_at, clock_format));
+        let resets_at = reset_at
+            .as_ref()
+            .map(|dt| format_reset_timestamp(*dt, captured_at, clock_format));
 
         Self {
             captured_at,
             used_percent: f64::from(window.used_percent),
             resets_at_unix: window.resets_at,
             resets_at,
+            reset_at,
             window_minutes: window.window_duration_mins,
         }
     }
@@ -480,6 +484,7 @@ mod tests {
             used_percent,
             resets_at_unix: None,
             resets_at: Some("soon".to_string()),
+            reset_at: None,
             window_minutes: Some(300),
         }
     }
@@ -547,6 +552,7 @@ mod tests {
                 used_percent: 20.0,
                 resets_at_unix: None,
                 resets_at: Some("soon".to_string()),
+                reset_at: None,
                 window_minutes: Some(60),
             }),
             secondary: Some(RateLimitWindowDisplay {
@@ -554,6 +560,7 @@ mod tests {
                 used_percent: 40.0,
                 resets_at_unix: None,
                 resets_at: Some("later".to_string()),
+                reset_at: None,
                 window_minutes: Some(2 * 60),
             }),
             credits: None,

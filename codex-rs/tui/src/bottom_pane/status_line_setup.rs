@@ -65,6 +65,9 @@ pub(crate) enum StatusLineItem {
     /// Current reasoning level.
     Reasoning,
 
+    /// Current ChatGPT subscription label.
+    PlanType,
+
     /// Current working directory path.
     CurrentDir,
 
@@ -186,6 +189,7 @@ impl StatusLineItem {
                 "Config profile selected with --profile (omitted when unset)"
             }
             StatusLineItem::Provider => "Model provider for the active thread",
+            StatusLineItem::PlanType => "Current ChatGPT subscription label",
             StatusLineItem::CurrentDir => "Current working directory",
             StatusLineItem::ProjectRoot => "Project name (omitted when unavailable)",
             StatusLineItem::Hostname => "Current machine hostname (omitted when unavailable)",
@@ -206,10 +210,10 @@ impl StatusLineItem {
                 "Percentage of context window used (omitted when unknown)"
             }
             StatusLineItem::FiveHourLimit => {
-                "Remaining usage on the primary usage limit (omitted when unavailable)"
+                "Remaining usage on the primary usage limit (shows -- when unavailable)"
             }
             StatusLineItem::WeeklyLimit => {
-                "Remaining usage on the secondary usage limit (omitted when unavailable)"
+                "Remaining usage on the secondary usage limit (shows -- when unavailable)"
             }
             StatusLineItem::CodexVersion => "Codex application version",
             StatusLineItem::ContextWindowSize => {
@@ -248,6 +252,7 @@ impl StatusLineItem {
             StatusLineItem::Reasoning => StatusSurfacePreviewItem::Reasoning,
             StatusLineItem::Profile => StatusSurfacePreviewItem::Profile,
             StatusLineItem::Provider => StatusSurfacePreviewItem::Provider,
+            StatusLineItem::PlanType => StatusSurfacePreviewItem::PlanType,
             StatusLineItem::CurrentDir => StatusSurfacePreviewItem::CurrentDir,
             StatusLineItem::ProjectRoot => StatusSurfacePreviewItem::ProjectRoot,
             StatusLineItem::Hostname => StatusSurfacePreviewItem::Hostname,
@@ -623,7 +628,7 @@ mod tests {
         );
         assert_eq!(
             preview.unwrap().line.to_string(),
-            "gpt-5 · feat/awesome-feature · Roadmap cleanup"
+            "gpt-5 | feat/awesome-feature | Roadmap cleanup"
         );
     }
 
@@ -681,7 +686,7 @@ mod tests {
                 ),
                 (
                     StatusLineItem::WeeklyLimit.preview_item(),
-                    "weekly 82% left".to_string(),
+                    "wk 82%".to_string(),
                 ),
             ]),
             AppEventSender::new(tx_raw),
