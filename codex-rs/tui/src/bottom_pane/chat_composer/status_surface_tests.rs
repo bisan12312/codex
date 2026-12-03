@@ -578,22 +578,22 @@ fn native_wrap_tracks_agent_label_and_content_changes_at_the_same_width() {
         composer.set_active_agent_label(Some(agent.into()));
         assert_eq!(
             render_status(&composer, area, Default::default()).1,
-            ["build ready ·", agent]
+            ["build ready |", agent]
         );
     }
     composer.set_status_line(Some(Line::from("tests green").into()));
     assert_eq!(
         render_status(&composer, area, Default::default()).1,
-        ["tests green ·", "backend"]
+        ["tests green |", "backend"]
     );
     let wide = Rect { width: 36, ..area };
     assert_eq!(
         render_status(&composer, wide, Default::default()).1,
-        ["tests green · backend"]
+        ["tests green | backend"]
     );
     assert_eq!(
         render_status(&composer, area, Default::default()).1,
-        ["tests green ·", "backend"]
+        ["tests green |", "backend"]
     );
 }
 
@@ -727,7 +727,7 @@ fn fullscreen_plan_indicator_keeps_the_cycle_hint_when_it_fits() {
     composer.set_active_agent_label(Some("reviewer".to_string()));
     let (narrow, _) = render(&composer, /*width*/ 37, /*footer*/ None);
     assert!(
-        strip_osc8(&narrow).contains("project · PR #42 · reviewer"),
+        strip_osc8(&narrow).contains("project · PR #42 | reviewer"),
         "{narrow}"
     );
     assert!(

@@ -16,5 +16,5 @@ expression: status_line_popup_snapshot(&mut chat)
   [x] git-branch                 Current Git branch (omitted when unavailable)
   [x] thread-title               Current thread title, or thread identifier when unnamed
 ↓
-  preview-live-root · feature/live-preview-branch · Live preview thread
+  preview-live-root | feature/live-preview-branch | Live preview thread
   enter select · esc back
