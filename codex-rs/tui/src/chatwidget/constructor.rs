@@ -173,6 +173,7 @@ impl ChatWidget {
             token_usage_pending: false,
             rate_limit_snapshots_by_limit_id: BTreeMap::new(),
             inherited_quota_provider: None,
+            status_line_rate_limit_countdown_refresh_at: None,
             active_status: std::sync::Weak::new(),
             pending_status_quota: HashMap::new(),
             pending_rate_limit_reset_request_id: None,
