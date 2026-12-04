@@ -150,7 +150,8 @@ where
             } else {
                 secondary_text_style()
             };
-            line.line.push_span(STATUS_LINE_SEPARATOR.set_style(separator_style));
+            line.line
+                .push_span(STATUS_LINE_SEPARATOR.set_style(separator_style));
         }
         let style = if use_theme_colors
             && matches!(
