@@ -100,7 +100,7 @@ finally:
     terminal.wait_for_startup()?;
     // The /status palette can appear during startup. The separator only appears
     // once an attached thread has an ID alongside its run state.
-    terminal.wait_for_screen(" · Ready")?;
+    terminal.wait_for_screen(" | Ready")?;
     terminal.write_input(b"/status")?;
     terminal.wait_for_screen("show current session configuration")?;
     let before_suspend = terminal.output.len();
