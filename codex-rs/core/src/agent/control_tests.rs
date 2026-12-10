@@ -710,6 +710,79 @@ async fn on_event_updates_status_from_shutdown_complete() {
     assert_eq!(status, Some(AgentStatus::Shutdown));
 }
 
+/// Local Terminal: a session started as `bin/local-codex` starts it, with the
+/// subagent limit on the command line. The settings tool reaches the limit
+/// through these two calls, so a live change can lower it and raise it again,
+/// never beyond the pin.
+#[tokio::test]
+async fn live_subagent_limit_cannot_exceed_pinned_limit() {
+    let (home, config) = test_config_with_cli_overrides(vec![(
+        "agents.max_concurrent_threads_per_session".to_string(),
+        TomlValue::Integer(2),
+    )])
+    .await;
+    let harness = AgentControlHarness::new_with_config(home, config).await;
+    let (_root_id, root) = harness.start_thread().await;
+    let runtime = &root.session.services.local_agent_runtime;
+    let limit = || runtime.subagent_limit(&harness.config, MultiAgentVersion::V2);
+    assert_eq!(limit(), Some(2));
+
+    runtime
+        .set_subagent_limit(/*limit*/ 1)
+        .expect("a pinned limit can be lowered");
+    assert_eq!(limit(), Some(1));
+    runtime
+        .set_subagent_limit(/*limit*/ 2)
+        .expect("and raised back to the pin");
+    let refusal = "The limit cannot exceed 2. This session's launch configuration pins that maximum, and a live change cannot raise it.";
+    assert_eq!(
+        runtime.check_subagent_limit(/*limit*/ 3),
+        Err(refusal.to_string())
+    );
+    assert_eq!(
+        runtime.set_subagent_limit(/*limit*/ 3),
+        Err(refusal.to_string())
+    );
+    assert_eq!(limit(), Some(2));
+    // A child's session reaches the same place later. The root's pin stays.
+    runtime.pin_subagent_limit(/*pinned*/ None);
+    assert!(runtime.set_subagent_limit(/*limit*/ 3).is_err());
+    assert_eq!(limit(), Some(2));
+
+    // A limit from the user's own file is not a pin: upstream's live raise stays.
+    let home = TempDir::new().expect("create temp dir");
+    std::fs::write(
+        home.path().join("config.toml"),
+        "[agents]\nmax_concurrent_threads_per_session = 2\n",
+    )
+    .expect("write the user's config file");
+    let config = ConfigBuilder::without_managed_config_for_tests()
+        .codex_home(home.path().to_path_buf())
+        .cli_overrides(vec![(
+            "model".to_string(),
+            TomlValue::String("gpt-5.5".to_string()),
+        )])
+        .build()
+        .await
+        .expect("load the user's config file");
+    let harness = AgentControlHarness::new_with_config(home, config).await;
+    let (_root_id, root) = harness.start_thread().await;
+    let runtime = &root.session.services.local_agent_runtime;
+    assert_eq!(
+        runtime.subagent_limit(&harness.config, MultiAgentVersion::V2),
+        Some(2)
+    );
+    // The first pin stays this way too: a root that started without one keeps none.
+    runtime.pin_subagent_limit(/*pinned*/ Some(1));
+    runtime
+        .set_subagent_limit(/*limit*/ 3)
+        .expect("the user's own limit can be raised live");
+    assert_eq!(
+        runtime.subagent_limit(&harness.config, MultiAgentVersion::V2),
+        Some(3)
+    );
+}
+
 #[tokio::test]
 async fn live_subagent_limit_controls_execution_and_residency_capacity() {
     let mut harness = AgentControlHarness::new().await;

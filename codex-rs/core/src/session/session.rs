@@ -1140,6 +1140,12 @@ impl Session {
                         .effective_agent_max_threads(MultiAgentVersion::V2)
                         .unwrap_or(usize::MAX),
                 );
+                // Local Terminal: a limit pinned on the command line or by managed
+                // configuration is this tree's ceiling for live limit changes. The
+                // root session is the first to get here, and the first pin stays.
+                control
+                    .runtime
+                    .pin_subagent_limit(config.pinned_subagent_limit());
                 if parent_thread_id.is_none() {
                     control.propagate_config_update(AgentConfigUpdate::ServiceTier(
                         session_configuration
