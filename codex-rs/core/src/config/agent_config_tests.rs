@@ -1291,6 +1291,153 @@ max_concurrent_threads_per_session = 4
     Ok(())
 }
 
+/// Local Terminal: `bin/local-codex` gives the subagent limit on the command
+/// line. Only a limit set there, or by managed configuration, is a pin; the
+/// user's own file stays the user's to change.
+#[tokio::test]
+async fn subagent_limit_is_pinned_by_the_command_line_and_managed_config() -> std::io::Result<()> {
+    let codex_home = TempDir::new()?;
+    std::fs::write(
+        codex_home.path().join(CONFIG_TOML_FILE),
+        r#"[agents]
+max_concurrent_threads_per_session = 4
+"#,
+    )?;
+    let from_command_line = |key: &str, limit: i64| {
+        ConfigBuilder::without_managed_config_for_tests()
+            .codex_home(codex_home.path().to_path_buf())
+            .fallback_cwd(Some(codex_home.path().to_path_buf()))
+            .cli_overrides(vec![(key.to_string(), TomlValue::Integer(limit))])
+            .build()
+    };
+
+    let own_file = load_config_with_home_as_cwd(&codex_home).await?;
+    assert_eq!(
+        (
+            own_file.effective_agent_max_threads(MultiAgentVersion::V2),
+            own_file.pinned_subagent_limit(),
+        ),
+        (Some(4), None)
+    );
+
+    let pinned = from_command_line("agents.max_concurrent_threads_per_session", 2).await?;
+    assert_eq!(
+        (
+            pinned.effective_agent_max_threads(MultiAgentVersion::V2),
+            pinned.pinned_subagent_limit(),
+        ),
+        (Some(2), Some(2))
+    );
+    // The older spelling of the same key.
+    let legacy = from_command_line("agents.max_threads", 3).await?;
+    assert_eq!(legacy.pinned_subagent_limit(), Some(3));
+    // The V2 key counts the lead.
+    let v2 = from_command_line(
+        "features.multi_agent_v2.max_concurrent_threads_per_session",
+        6,
+    )
+    .await?;
+    assert_eq!(v2.pinned_subagent_limit(), Some(5));
+
+    let managed_path = codex_home.path().join("managed_config.toml");
+    std::fs::write(
+        &managed_path,
+        r#"[agents]
+max_concurrent_threads_per_session = 3
+"#,
+    )?;
+    let managed = ConfigBuilder::default()
+        .codex_home(codex_home.path().to_path_buf())
+        .fallback_cwd(Some(codex_home.path().to_path_buf()))
+        .loader_overrides(LoaderOverrides::with_managed_config_path_for_tests(
+            managed_path,
+        ))
+        .build()
+        .await?;
+    assert_eq!(
+        (
+            managed.effective_agent_max_threads(MultiAgentVersion::V2),
+            managed.pinned_subagent_limit(),
+        ),
+        (Some(3), Some(3))
+    );
+
+    Ok(())
+}
+
+/// Local Terminal: the V2 key is read before the `[agents]` one, whichever layer set
+/// each. A user's or a project's file must not raise the limit past the one
+/// `bin/local-codex` gives on the command line; it may lower it.
+#[tokio::test]
+async fn command_line_subagent_limit_caps_a_lower_layers_v2_limit() -> std::io::Result<()> {
+    let limits = |config: &Config| {
+        (
+            config.multi_agent_v2.max_concurrent_threads_per_session,
+            config.effective_agent_max_threads(MultiAgentVersion::V2),
+            config.pinned_subagent_limit(),
+        )
+    };
+    let load = |own_file: &'static str, command_line: Vec<(&'static str, i64)>| async move {
+        let codex_home = TempDir::new()?;
+        std::fs::write(codex_home.path().join(CONFIG_TOML_FILE), own_file)?;
+        ConfigBuilder::without_managed_config_for_tests()
+            .codex_home(codex_home.path().to_path_buf())
+            .fallback_cwd(Some(codex_home.path().to_path_buf()))
+            .cli_overrides(
+                command_line
+                    .into_iter()
+                    .map(|(key, limit)| (key.to_string(), TomlValue::Integer(limit)))
+                    .collect(),
+            )
+            .build()
+            .await
+    };
+    let raises = "[features.multi_agent_v2]\nmax_concurrent_threads_per_session = 500\n";
+    let lowers = "[features.multi_agent_v2]\nmax_concurrent_threads_per_session = 2\n";
+    let pin = ("agents.max_concurrent_threads_per_session", 4);
+
+    // Upstream's order when no higher layer speaks: the V2 key decides.
+    assert_eq!(
+        limits(&load(raises, Vec::new()).await?),
+        (500, Some(499), None)
+    );
+    // The file would raise the limit past the command line's: capped at four workers and the lead.
+    assert_eq!(
+        limits(&load(raises, vec![pin]).await?),
+        (5, Some(4), Some(4))
+    );
+    // The file lowers it: one worker, and the pin is still the command line's four.
+    assert_eq!(
+        limits(&load(lowers, vec![pin]).await?),
+        (2, Some(1), Some(4))
+    );
+    // Both keys on the command line: the V2 key decides there too.
+    assert_eq!(
+        limits(
+            &load(
+                raises,
+                vec![
+                    pin,
+                    (
+                        "features.multi_agent_v2.max_concurrent_threads_per_session",
+                        7
+                    )
+                ]
+            )
+            .await?
+        ),
+        (7, Some(6), Some(6))
+    );
+    // `[agents]` in the same file as the V2 key is not above it: upstream's order.
+    let same_file = "[agents]\nmax_concurrent_threads_per_session = 4\n\n[features.multi_agent_v2]\nmax_concurrent_threads_per_session = 500\n";
+    assert_eq!(
+        limits(&load(same_file, Vec::new()).await?),
+        (500, Some(499), None)
+    );
+
+    Ok(())
+}
+
 #[tokio::test]
 async fn catalog_v2_allows_agents_thread_limit_when_feature_disabled() -> std::io::Result<()> {
     let codex_home = TempDir::new()?;
