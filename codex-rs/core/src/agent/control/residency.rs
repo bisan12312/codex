@@ -22,6 +22,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
+use std::sync::OnceLock;
 use tracing::warn;
 
 /// The result of trying to unload one exact MAv2 child runtime.
@@ -126,6 +127,8 @@ impl ThreadManagerState {
 #[derive(Default)]
 pub(super) struct V2Residency {
     state: Mutex<V2ResidencyState>,
+    // Local Terminal: the limit pinned when this tree's root session started.
+    limit_ceiling: OnceLock<Option<usize>>,
 }
 
 #[derive(Default)]
@@ -222,11 +225,19 @@ impl LocalAgentRuntime {
         }
     }
 
+    /// Local Terminal: fixes this tree's ceiling for live limit changes, once,
+    /// when its root session starts. See `Config::pinned_subagent_limit`.
+    pub(crate) fn pin_subagent_limit(&self, pinned: Option<usize>) {
+        self.residency.limit_ceiling.get_or_init(|| pinned);
+    }
+
     pub(crate) fn check_subagent_limit(&self, limit: usize) -> Result<(), String> {
+        self.residency.check_pinned_limit(limit)?;
         self.residency.state().check_limit(limit)
     }
 
     pub(crate) fn set_subagent_limit(&self, limit: usize) -> Result<(), String> {
+        self.residency.check_pinned_limit(limit)?;
         let mut state = self.residency.state();
         state.check_limit(limit)?;
         state.limit_override = Some(limit);
@@ -267,6 +278,17 @@ impl V2Residency {
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Local Terminal: a live limit may be lowered and raised again, never
+    /// beyond the limit the session's launch configuration pinned.
+    fn check_pinned_limit(&self, limit: usize) -> Result<(), String> {
+        match self.limit_ceiling.get().copied().flatten() {
+            Some(ceiling) if limit > ceiling => Err(format!(
+                "The limit cannot exceed {ceiling}. This session's launch configuration pins that maximum, and a live change cannot raise it."
+            )),
+            Some(_) | None => Ok(()),
+        }
     }
 
     async fn reserve_slot(
