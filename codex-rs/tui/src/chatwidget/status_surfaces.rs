@@ -906,21 +906,10 @@ impl ChatWidget {
                     Some(PlanType::Business) => "ChatGPT Business",
                     Some(PlanType::Edu | PlanType::EduPlus | PlanType::EduPro) => "ChatGPT Edu",
                     Some(PlanType::Enterprise) => "ChatGPT Enterprise",
-                    Some(
-                        PlanType::Free
-                        | PlanType::Go
-                        | PlanType::ProLite
-                        | PlanType::ProMax
-                        | PlanType::SelfServeBusinessProLite
-                        | PlanType::SelfServeBusinessUsageBased
-                        | PlanType::Ent26
-                        | PlanType::EnterpriseCbpAutomation
-                        | PlanType::EnterpriseCbpUsageBased
-                        | PlanType::Sci
-                        | PlanType::SciPlus
-                        | PlanType::Unknown,
-                    )
-                    | None => "ChatGPT",
+                    // Local Terminal: every other plan is plain "ChatGPT", and so
+                    // is one upstream adds later. Naming each plan here stopped
+                    // the rust-v0.176.0 build when three were added.
+                    Some(_) | None => "ChatGPT",
                 }
                 .to_string(),
             ),
