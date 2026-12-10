@@ -205,36 +205,9 @@ fn claude_usage_style(item: StatusLineItem, text: &str) -> Option<Style> {
         StatusLineItem::ContextRemaining
         | StatusLineItem::FiveHourLimit
         | StatusLineItem::WeeklyLimit => displayed_percent.map(|percent| 100 - percent),
-        StatusLineItem::ModelName
-        | StatusLineItem::ModelWithReasoning
-        | StatusLineItem::Reasoning
-        | StatusLineItem::PlanType
-        | StatusLineItem::CurrentDir
-        | StatusLineItem::ProjectRoot
-        | StatusLineItem::GitBranch
-        | StatusLineItem::PullRequestNumber
-        | StatusLineItem::BranchChanges
-        | StatusLineItem::Status
-        | StatusLineItem::Permissions
-        | StatusLineItem::ApprovalMode
-        | StatusLineItem::CodexVersion
-        | StatusLineItem::ContextWindowSize
-        | StatusLineItem::UsedTokens
-        | StatusLineItem::TotalInputTokens
-        | StatusLineItem::TotalOutputTokens
-        | StatusLineItem::SessionId
-        | StatusLineItem::FastMode
-        | StatusLineItem::RawOutput
-        | StatusLineItem::ThreadTitle
-        | StatusLineItem::WorkspaceHeadline
-        | StatusLineItem::TaskProgress
-        | StatusLineItem::Hostname
-        | StatusLineItem::ThreadCredits
-        | StatusLineItem::EstimatedThreadCost
-        | StatusLineItem::Daybreak
-        | StatusLineItem::ThreadName
-        | StatusLineItem::Profile
-        | StatusLineItem::Provider => return None,
+        // Local Terminal: no other item is a usage percent, nor is one upstream
+        // adds later. Naming each item here breaks the build when one is added.
+        _ => return None,
     };
 
     Some(match used_percent {
