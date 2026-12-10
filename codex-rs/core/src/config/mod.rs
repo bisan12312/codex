@@ -1921,6 +1921,29 @@ impl Config {
         }
     }
 
+    /// Local Terminal: the concurrent-subagent limit, when a layer above the
+    /// user's and the project's own files set it: the command line (`-c`, as
+    /// `bin/local-codex` passes it) or managed configuration. Such a limit is
+    /// pinned for the session's whole agent tree. A live settings change may
+    /// lower it and raise it again, never beyond it. A limit from a user or
+    /// project file, or the default, is the user's own and stays changeable.
+    pub(crate) fn pinned_subagent_limit(&self) -> Option<usize> {
+        let (v2, agents) = subagent_limit_layers(&self.config_layer_stack);
+        let pins = |layer: Option<i16>| {
+            layer.is_some_and(|layer| layer >= ConfigLayerSource::SessionFlags.precedence())
+        };
+        if pins(v2) {
+            // The V2 key decides, as in `resolve_multi_agent_v2_config`.
+            self.effective_agent_max_threads(MultiAgentVersion::V2)
+        } else if pins(agents) {
+            // A V2 key from a lower layer can only have lowered the limit
+            // (`cap_multi_agent_v2_limit`); the pin is the limit given above it.
+            self.agent_max_threads
+        } else {
+            None
+        }
+    }
+
     /// Combine runtime and profile roots without interpreting them on the current host.
     pub fn effective_workspace_roots(&self) -> Vec<PathUri> {
         let mut workspace_roots = self
@@ -2993,6 +3016,53 @@ fn resolve_code_mode_config(config_toml: &ConfigToml) -> CodeModeConfig {
             .and_then(|config| config.heartbeat_interval_s)
             .unwrap_or_default(),
     }
+}
+
+/// Local Terminal: the precedence of the layers that set the two keys of the
+/// concurrent-subagent limit, `features.multi_agent_v2.max_concurrent_threads_per_session`
+/// and `agents.max_concurrent_threads_per_session`.
+fn subagent_limit_layers(layers: &ConfigLayerStack) -> (Option<i16>, Option<i16>) {
+    const V2_LIMIT: [&str; 3] = [
+        "features",
+        "multi_agent_v2",
+        "max_concurrent_threads_per_session",
+    ];
+    const AGENTS_LIMIT: [&str; 2] = ["agents", "max_concurrent_threads_per_session"];
+    let is =
+        |path: &[String], key: &[&str]| path.iter().map(String::as_str).eq(key.iter().copied());
+    let origins =
+        layers.origins_with_path_filter(|path| is(path, &V2_LIMIT) || is(path, &AGENTS_LIMIT));
+    let layer = |key: &[&str]| {
+        origins
+            .get(&key.join("."))
+            .map(|origin| origin.name.precedence())
+    };
+    (layer(&V2_LIMIT), layer(&AGENTS_LIMIT))
+}
+
+/// Local Terminal: the V2 key is read before the `[agents]` one, whichever layer set
+/// each, so a user's or a project's file could raise the V2 limit past one
+/// given on the command line. An `[agents]` limit from the command line or
+/// managed configuration caps a V2 limit from a layer below it. A lower
+/// number stays that layer's choice.
+fn cap_multi_agent_v2_limit(
+    mut config: MultiAgentV2Config,
+    config_toml: &ConfigToml,
+    layers: &ConfigLayerStack,
+) -> MultiAgentV2Config {
+    if let (Some(v2), Some(agents)) = subagent_limit_layers(layers)
+        && agents >= ConfigLayerSource::SessionFlags.precedence()
+        && agents > v2
+        && let Some(pinned) = config_toml
+            .agents
+            .as_ref()
+            .and_then(|agents| agents.max_concurrent_threads_per_session)
+    {
+        config.max_concurrent_threads_per_session = config
+            .max_concurrent_threads_per_session
+            .min(pinned.saturating_add(1));
+    }
+    config
 }
 
 fn resolve_multi_agent_v2_config(config_toml: &ConfigToml) -> MultiAgentV2Config {
@@ -4274,6 +4344,7 @@ impl Config {
         };
         let code_mode = resolve_code_mode_config(&cfg);
         let multi_agent_v2 = resolve_multi_agent_v2_config(&cfg);
+        let multi_agent_v2 = cap_multi_agent_v2_limit(multi_agent_v2, &cfg, &config_layer_stack);
         let token_budget = resolve_token_budget_config(&cfg, &features)?;
         let rollout_budget = resolve_rollout_budget_config(&cfg, &features)?;
         let current_time_reminder = resolve_current_time_reminder_config(&cfg, &features)?;
