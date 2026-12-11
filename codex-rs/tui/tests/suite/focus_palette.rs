@@ -717,11 +717,16 @@ impl PtyCodex {
     }
 
     pub(super) fn wait_for_screen(&mut self, text: &str) -> Result<()> {
+        // Local Terminal: these tests run the built binary, whose status line
+        // separates its items with " | " where upstream's prints " · "
+        // (tui/src/bottom_pane/status_line_style.rs). Text that upstream
+        // waits for with its separator is also found with the runtime's.
+        let runtime_text = text.replace('·', "|");
         let deadline = Instant::now() + STARTUP_TIMEOUT;
         while Instant::now() < deadline {
             self.read_output(Duration::from_millis(/*millis*/ 50))?;
             self.answer_startup_queries()?;
-            if self.screen_contains(text) {
+            if self.screen_contains(text) || self.screen_contains(&runtime_text) {
                 return Ok(());
             }
             if let Some(status) = self.child.try_wait()? {
