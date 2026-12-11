@@ -173,7 +173,9 @@ async fn picker_side_worktree_fork_and_cd_run_on_the_production_stack() -> Resul
 
     // The directory acknowledgement can precede the end of startup for the fork.
     let owner = worktrees.owner(&forked[0].root)?.expect("bound fork");
-    let ready = format!("{owner} · Ready");
+    // Local Terminal: the runtime's separator (see `wait_for_screen`). The loop
+    // below looks for this text on the raw screen, so it is written as printed.
+    let ready = format!("{owner} | Ready");
     let command = format!("/cd {}", root.display());
     let changed = format!("Working directory changed to: {}", root.display());
     let deadline = Instant::now() + Duration::from_secs(/*secs*/ 30);
