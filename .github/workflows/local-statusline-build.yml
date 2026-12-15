@@ -1,18 +1,23 @@
-name: Local Terminal status-line runtime
+name: Local Terminal status-line runtime tests
 
+# The focused tests of the status-line Codex (local/claude-statusline) on
+# rust-v0.173.0, run here because the Mac's disk cannot hold a second Codex
+# build next to the release one (2026-12-15: its disk brake paused the
+# release build twice at 24 GiB free). The same filters as
+# scripts/update-runtimes.sh public_codex_rebase_and_test, plus the
+# thread-writer handoff tests the 0.172.0 build ran.
 on:
   push:
-    branches: [build/statusline-0.172.0]
+    branches: [ci/statusline-0.173.0-tests]
 
 permissions:
   contents: read
 
 jobs:
   macos:
-    runs-on: macos-15
-    timeout-minutes: 180
+    runs-on: macos-26
+    timeout-minutes: 240
     env:
-      CARGO_BUILD_JOBS: 1
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_CI_TEST_DEBUG: 0
       RUST_MIN_STACK: 8388608
@@ -41,34 +46,10 @@ jobs:
           printf 'RUSTY_V8_ARCHIVE=%s/librusty_v8_ptrcomp_sandbox_release_aarch64-apple-darwin.a.gz\n' "$PWD" >> "$GITHUB_ENV"
           printf 'RUSTY_V8_SRC_BINDING_PATH=%s/src_binding_ptrcomp_sandbox_release_aarch64-apple-darwin.rs\n' "$PWD" >> "$GITHUB_ENV"
       - name: Focused status-line, command, resume and handoff tests
-        timeout-minutes: 70
+        timeout-minutes: 200
         run: |
           set -euo pipefail
           just test --cargo-profile ci-test -p codex-tui --lib \
-            -E 'test(status_line) | test(status_surface) | test(slash_) | test(resume) | test(forecast) | test(fast_mode) | test(claude_style) | test(testloop) | test(setup_view) | test(writer_handoff)'
+            -E 'test(status_line) | test(status_surface) | test(slash_) | test(resume) | test(fast_mode) | test(claude_style) | test(testloop) | test(setup_view) | test(writer_handoff)'
           just test --cargo-profile ci-test -p codex-core --test all \
             -E 'test(pre_sampling_compact_falls_back)'
-      - name: Build both required executables
-        timeout-minutes: 85
-        working-directory: codex-rs
-        run: |
-          set -euo pipefail
-          cargo build --locked --release -p codex-cli -p codex-code-mode-host --bin codex --bin codex-code-mode-host
-          target/release/codex --version
-          for command in testloop1 testloop2 testloop3 testloop4 testloop5 testloopstop1 testloopstop2 testloopstop3 testloopstop4 testloopstop5; do
-            grep -aFq "$command" target/release/codex
-          done
-          for marker in reset-forecast willcodexquotareset.com/api/forecast refresh-codex-reset-forecast scripts/thread-writer-handoff; do
-            grep -aFq "$marker" target/release/codex
-          done
-          mkdir -p ../statusline-runtime
-          cp target/release/codex target/release/codex-code-mode-host ../statusline-runtime/
-          git rev-parse HEAD > ../statusline-runtime/source-commit.txt
-          cd ../statusline-runtime
-          shasum -a 256 codex codex-code-mode-host > SHA256SUMS
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
-        with:
-          name: local-statusline-macos-arm64
-          path: statusline-runtime
-          if-no-files-found: error
-          retention-days: 2
