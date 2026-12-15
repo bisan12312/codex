@@ -2318,10 +2318,10 @@ async fn in_app_remote_resume_picker_lists_all_providers_after_provider_switch()
     backends.shutdown().await?;
     proxy.await??;
 
-    assert_eq!(
-        params["cwd"],
-        serde_json::Value::String(remote_cwd.display().to_string())
-    );
+    // The resume picker lists every chat, whatever folder it ran in (the
+    // status-line build's "show all chats in slash resume picker"), so it
+    // sends no cwd filter; every provider stays listed as upstream wants.
+    assert_eq!(params["cwd"], serde_json::Value::Null);
     assert_eq!(params["modelProviders"], serde_json::json!([]));
     Ok(())
 }
