@@ -4593,11 +4593,17 @@ async fn status_line_countdown_refresh_requests_fresh_account_limits() {
         spend_control_reached: None,
     }));
 
-    // Upstream's periodic account read (RateLimitRefreshOrigin::Periodic) now fetches fresh
-    // account limits at least once a minute; the countdown tick only re-renders them.
+    // Upstream's periodic account read (RateLimitRefreshOrigin::Periodic) fetches fresh account
+    // limits at least once a minute; the countdown tick only re-renders them. Since
+    // rust-v0.178.0 the source says whether there is anything to read, and the interval is
+    // asked for that source.
+    let source = chat
+        .rate_limit_source()
+        .expect("a signed-in ChatGPT account is read periodically");
+    assert_eq!(source, RateLimitSource::Account);
     assert_eq!(
-        chat.rate_limit_refresh_interval(),
-        Some(std::time::Duration::from_secs(/*secs*/ 60))
+        chat.rate_limit_refresh_interval(&source),
+        std::time::Duration::from_secs(/*secs*/ 60)
     );
 
     chat.status_line_rate_limit_countdown_refresh_at = Some(Instant::now());
