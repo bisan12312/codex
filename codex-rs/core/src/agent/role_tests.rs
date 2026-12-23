@@ -24,7 +24,10 @@ async fn test_config_with_cli_overrides(
 ) -> (TempDir, Config) {
     let home = TempDir::new().expect("create temp dir");
     let home_path = home.path().to_path_buf();
-    let config = ConfigBuilder::default()
+    // Not ConfigBuilder::default(): that reads the machine's /etc/codex, and a
+    // machine whose requirements turn fast mode off drops the tier a role asks
+    // for (apply_role_reports_explicit_service_tier, on the Mac).
+    let config = ConfigBuilder::without_managed_config_for_tests()
         .codex_home(home_path.clone())
         .cli_overrides(cli_overrides)
         .fallback_cwd(Some(home_path))
